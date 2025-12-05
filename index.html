@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Juego: Organiza los Botones</title>
+    <style>
+        /* --- Estilos Generales y Estética Textil --- */
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            background-color: #F1C40F; 
+            color: #4A235A; 
+            /* CORRECCIÓN: Evitar la selección de texto en todo el juego */
+            user-select: none;
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+        }
+
+        h1 {
+            color: #4A235A;
+            text-shadow: 2px 2px 0 #5B2C6F; 
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: 2px dashed #F1C40F; 
+            border-radius: 5px;
+            background-color: #5B2C6F;
+            color: #F1C40F;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        
+        #contenedor-juego {
+            width: 900px;
+            height: 550px;
+            border: 5px solid #4A235A;
+            border-radius: 10px;
+            overflow: hidden; 
+            background-color: #D6DBDF; 
+            position: relative;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.4);
+            /* Importante: el área de juego debe permitir la interacción del mouse */
+            pointer-events: auto;
+        }
+
+        .boton-juego-apariencia {
+            border-radius: 50%;
+            border: 2px solid rgba(0, 0, 0, 0.3);
+            cursor: grab; /* Cursor de arrastre */
+            position: absolute;
+            box-sizing: border-box; 
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 20; 
+        }
+
+        .agujero-boton {
+            position: absolute;
+            width: 3px; 
+            height: 3px;
+            background-color: rgba(0, 0, 0, 0.3); 
+            border-radius: 50%;
+        }
+
+        .boton-juego-apariencia.emparejado {
+            border: 4px solid #F1C40F !important;
+            box-shadow: 0 0 10px #F1C40F;
+            cursor: default;
+        }
+
+        /* --- Elementos Estructurales del Juego (Frasco y Caja) --- */
+        #frasco-origen, #caja-destino {
+            position: absolute;
+            top: 20px;
+            height: 500px;
+            border-radius: 10px;
+            text-align: center;
+            padding-top: 5px;
+            font-weight: bold;
+            color: #4A235A;
+            /* CORRECCIÓN: Garantizar que estos elementos no bloqueen la detección de clicks */
+            pointer-events: none; 
+            z-index: 10; 
+        }
+
+        #frasco-origen {
+            left: 20px;
+            width: 250px;
+            border: 4px solid #4A235A; 
+            background-color: rgba(173, 216, 230, 0.4); 
+            color: #4A235A;
+        }
+        
+        #caja-destino {
+            right: 20px;
+            width: 580px;
+            border: 4px dashed #E67E22; 
+            background-color: #f7e9b0; 
+            color: #E67E22;
+        }
+
+        #contenedor-puntuacion {
+            position: relative; 
+            margin-bottom: 20px;
+            background-color: #4A235A;
+            color: #F1C40F;
+            padding: 5px 15px;
+            border-radius: 5px;
+            border: 2px solid #F1C40F;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        #contenedor-puntuacion p {
+            margin: 0;
+            padding: 0;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+</head>
+<body>
+
+    <h1>Organiza los Botones</h1>
+
+    <div id="contenedor-puntuacion" class="controles">
+        <p>Puntuación: <span id="puntuacion">0</span> / <span id="total-pares">10</span></p>
+        <button id="reiniciar-btn">Reiniciar Juego</button>
+    </div>
+
+    <div id="contenedor-juego">
+        <div id="frasco-origen">FRASCO (Botones Mezclados)</div>
+        <div id="caja-destino">CAJA (Emparejamiento)</div>
+    </div>
+
+
+    <script>
+        // --- Lógica JavaScript con Matter.js ---
+        
+        const { Engine, World, Bodies, Mouse, MouseConstraint, Runner, Body } = Matter;
+
+        // 1. Configuración de Elementos y Variables
+        const contenedorJuego = document.getElementById('contenedor-juego');
+        const reiniciarBtn = document.getElementById('reiniciar-btn');
+        const puntuacionDisplay = document.getElementById('puntuacion');
+
+        const ancho = 900;
+        const alto = 550;
+
+        // Configuración de juego
+        const NUM_PARES = 10; 
+        const TAMANOS_BASE = [15, 20, 25]; 
+
+        let engine;
+        let world;
+        let runner;
+        let botonesActivos = []; 
+        let puntuacion = 0;
+        let botonesEmparejados = new Map(); 
+
+        let mouseConstraint; // Constraint para el arrastre
+        
+        const FRASCO = { x: 145, y: 275, w: 250, h: 500 }; 
+        const CAJA = { x: 610, y: 275, w: 580, h: 500 }; 
+        const UMBRAL_CAJA_X = CAJA.x - CAJA.w / 2;
+        const UMBRAL_FRASCO_X = FRASCO.x + FRASCO.w / 2;
+        
+        const COLOR_HUE_START = Math.random() * 360; 
+        const COLOR_HUE_RANGE = 20; 
+
+
+        // 2. Generación de Colores Similares (Dificultad Alta)
+        function generarColoresSimilares() {
+            const colores = [];
+            const step = COLOR_HUE_RANGE / NUM_PARES; 
+            
+            for (let i = 0; i < NUM_PARES; i++) {
+                const hue = (COLOR_HUE_START + i * step) % 360; 
+                colores.push(`hsl(${hue}, 80%, 35%)`); 
+            }
+            return colores;
+        }
+
+
+        // 3. Inicialización de Matter.js
+        
+        function inicializarFisica() {
+            if (engine) {
+                Runner.stop(runner);
+                World.clear(world, true);
+                Engine.clear(engine);
+                botonesActivos.forEach(body => {
+                    if (body.el && body.el.parentNode) body.el.parentNode.removeChild(body.el);
+                });
+                
+                // Limpiar MouseConstraint anterior
+                if (mouseConstraint) {
+                    World.remove(world, mouseConstraint);
+                    mouseConstraint = null;
+                }
+
+                botonesActivos = [];
+                botonesEmparejados.clear();
+            }
+
+            engine = Engine.create();
+            world = engine.world;
+            world.gravity.y = 1; 
+
+            // --- Creación de Muros Estructurales (Contención) ---
+            const walls = [
+                Bodies.rectangle(ancho / 2, alto + 25, ancho, 50, { isStatic: true, label: 'Wall' }),
+                Bodies.rectangle(-25, alto / 2, 50, alto, { isStatic: true, label: 'Wall' }),
+                Bodies.rectangle(ancho + 25, alto / 2, 50, alto, { isStatic: true, label: 'Wall' }),
+                Bodies.rectangle(ancho / 2, -25, ancho, 50, { isStatic: true, label: 'Wall' }),
+            ];
+            
+            // Paredes internas
+            const frascoWall = Bodies.rectangle(UMBRAL_FRASCO_X, alto / 2, 10, alto, { isStatic: true, label: 'FrascoWall' });
+            const cajaWall = Bodies.rectangle(UMBRAL_CAJA_X, alto / 2, 10, alto, { isStatic: true, label: 'CajaWall' });
+            
+            World.add(world, [...walls, frascoWall, cajaWall]);
+
+            runner = Runner.create();
+            Runner.run(runner, engine);
+
+            Matter.Events.on(engine, 'beforeUpdate', syncElements);
+            
+            // --- CORRECCIÓN CLAVE: MouseConstraint para arrastre ---
+            const mouse = Mouse.create(contenedorJuego);
+            mouseConstraint = MouseConstraint.create(engine, {
+                mouse: mouse,
+                constraint: {
+                    stiffness: 0.2,
+                    render: { visible: false }
+                },
+                // Solo permite agarrar cuerpos con la etiqueta 'Boton'
+                collisionFilter: { mask: 0x0001 } 
+            });
+            World.add(world, mouseConstraint);
+            
+            // Añadir manejadores de eventos de arrastre para la lógica del juego
+            Matter.Events.on(mouseConstraint, 'startdrag', handleDragStart);
+            Matter.Events.on(mouseConstraint, 'enddrag', handleDrop);
+        }
+
+        // 4. Generación de Botones (Cuerpos de Matter.js)
+        
+        function generarBotones() {
+            const colores = generarColoresSimilares(); 
+            
+            for (let i = 0; i < NUM_PARES; i++) {
+                const color = colores[i];
+                const radio = obtenerElementoAleatorio(TAMANOS_BASE);
+                const parID = generarParID(color, radio);
+
+                for (let j = 0; j < 2; j++) {
+                    const x = FRASCO.x + Math.random() * (FRASCO.w * 0.4) - (FRASCO.w / 5); 
+                    const y = 30 + Math.random() * 20; 
+                    
+                    const botonBody = Bodies.circle(x, y, radio, {
+                        restitution: 0.5, 
+                        friction: 0.1,    
+                        density: 0.001,   
+                        label: 'Boton',
+                        // Asignar un grupo de colisión para el mouse constraint (cualquier valor que no sea el 0 por defecto)
+                        collisionFilter: { group: 1 }, 
+                        render: { visible: false } 
+                    });
+
+                    botonBody.custom = {
+                        parId: parID,
+                        color: color,
+                        tamano: radio,
+                        emparejado: false
+                    };
+                    
+                    botonesActivos.push(botonBody);
+                }
+            }
+            
+            World.add(world, botonesActivos);
+            crearElementosDOM();
+        }
+
+        // 5. Sincronización DOM y Visuales
+        
+        function crearElementosDOM() {
+             botonesActivos.forEach(body => {
+                const bodyData = body.custom;
+                const diametro = bodyData.tamano * 2;
+                
+                const div = document.createElement('div');
+                div.className = 'boton-juego-apariencia';
+                div.id = `btn-${body.id}`;
+                div.style.width = div.style.height = `${diametro}px`;
+                div.style.backgroundColor = bodyData.color;
+                
+                // Agregar Agujeros Internos
+                const numAgujeros = bodyData.tamano === 15 ? 2 : (bodyData.tamano === 20 ? 3 : 4);
+                const pos = diametro / 4.5; 
+                const positions = {
+                    2: [ {dx: -pos, dy: 0}, {dx: pos, dy: 0} ], 
+                    3: [ {dx: 0, dy: -pos}, {dx: -pos, dy: pos}, {dx: pos, dy: pos} ],
+                    4: [ {dx: -pos, dy: -pos}, {dx: pos, dy: -pos}, {dx: -pos, dy: pos}, {dx: pos, dy: pos} ] 
+                };
+                
+                positions[numAgujeros].forEach(p => {
+                    const agujero = document.createElement('div');
+                    agujero.className = 'agujero-boton';
+                    agujero.style.transform = `translate(${p.dx}px, ${p.dy}px)`;
+                    div.appendChild(agujero);
+                });
+
+                body.el = div;
+                contenedorJuego.appendChild(div);
+            });
+        }
+        
+        function syncElements() {
+            // Sincronizar posición de los divs con los cuerpos de Matter.js
+            botonesActivos.forEach(body => {
+                if (body.el) {
+                    const x = body.position.x - body.circleRadius;
+                    const y = body.position.y - body.circleRadius;
+                    const angulo = body.angle;
+
+                    body.el.style.transform = `translate(${x}px, ${y}px) rotate(${angulo}rad)`;
+                    
+                    if (body.custom.emparejado && !body.isStatic) {
+                        Body.setStatic(body, true);
+                    }
+                }
+            });
+        }
+
+        // 6. Manejo de Eventos de Arrastre (MouseConstraint Events)
+        
+        let botonArrastrado = null;
+        
+        function handleDragStart(e) {
+            const body = e.body;
+            if (body && body.label === 'Boton' && !body.custom.emparejado) {
+                botonArrastrado = body;
+            } else {
+                // Si intenta agarrar un botón ya emparejado, cancela la operación
+                mouseConstraint.body = null;
+            }
+        }
+        
+        function handleDrop(e) {
+            const body = botonArrastrado;
+            if (!body) return;
+
+            const dropX = body.position.x;
+            
+            if (dropX > UMBRAL_CAJA_X) {
+                // Soltado en la CAJA DE DESTINO
+                procesarEmparejamiento(body);
+            } else if (dropX < UMBRAL_FRASCO_X) {
+                // Soltado en el FRASCO (o zona central)
+                // Se queda y cae por gravedad
+            } else {
+                // Soltado en la ZONA CENTRAL (devolver al frasco para mantener el orden)
+                devolverAlFrasco(body);
+            }
+            
+            botonArrastrado = null;
+        }
+
+        // 7. Lógica de Emparejamiento
+        
+        function procesarEmparejamiento(nuevoBoton) {
+            const parId = nuevoBoton.custom.parId;
+            
+            if (botonesEmparejados.has(parId)) {
+                // Emparejamiento Exitoso
+                const parejaEsperando = botonesEmparejados.get(parId);
+                
+                nuevoBoton.custom.emparejado = true;
+                parejaEsperando.custom.emparejado = true;
+                
+                Body.setStatic(nuevoBoton, true);
+                Body.setStatic(parejaEsperando, true);
+                
+                nuevoBoton.el.classList.add('emparejado');
+                parejaEsperando.el.classList.add('emparejado');
+                
+                puntuacion++;
+                actualizarPuntuacion();
+                botonesEmparejados.delete(parId); 
+
+                if (puntuacion === NUM_PARES) {
+                    alert('¡Felicidades! ¡Organización Completa!');
+                }
+
+            } else {
+                // Pareja Incorrecta o Botón esperando
+
+                if (botonesEmparejados.size > 0) {
+                     // Devolver todos los botones que estaban esperando (parejas incorrectas)
+                     botonesEmparejados.forEach(b => devolverAlFrasco(b));
+                     botonesEmparejados.clear();
+                }
+
+                // Colocar el botón actual a esperar
+                botonesEmparejados.set(parId, nuevoBoton);
+            }
+        }
+        
+        function devolverAlFrasco(body) {
+            const xRandom = FRASCO.x + Math.random() * (FRASCO.w * 0.5) - (FRASCO.w / 4);
+            
+            Body.setPosition(body, { x: xRandom, y: 50 });
+            Body.setVelocity(body, { x: 0, y: 0 });
+            Body.setAngularVelocity(body, 0);
+        }
+
+        // 8. Utilidades y Reseteo
+        
+        function obtenerElementoAleatorio(array) {
+            return array[Math.floor(Math.random() * array.length)];
+        }
+        
+        function generarParID(color, tamano) {
+            return `${color}-${tamano}`;
+        }
+        
+        function actualizarPuntuacion() {
+            puntuacionDisplay.textContent = puntuacion;
+        }
+        
+        function resetearJuego() {
+            puntuacion = 0;
+            actualizarPuntuacion();
+            botonesEmparejados.clear();
+            inicializarFisica();
+            generarBotones();
+        }
+
+        reiniciarBtn.addEventListener('click', resetearJuego);
+
+        resetearJuego();
+    </script>
+</body>
+</html>
